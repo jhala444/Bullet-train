@@ -1,0 +1,54 @@
+name: Render Video
+
+on:
+  workflow_dispatch: # Allows manual trigger from the Actions tab
+  push:
+    branches: [ main ]
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg & Audio Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb
+
+      - name: Install Node & Browser Dependencies
+        run: |
+          # Install packages if package.json exists, otherwise install playwright/puppeteer directly
+          if [ -f package.json ]; then npm ci; else npm install playwright; fi
+          npx playwright install --with-deps chromium
+
+      - name: Generate Audio Mix (if needed)
+        run: |
+          # Install python audio libs if required by tools/mix.py
+          pip install numpy scipy soundfile || true
+          python3 bullet-train-short/tools/mix.py
+
+      - name: Render Video Frames & Encode
+        run: |
+          # xvfb-run provides a virtual display so WebGL renders properly in headless Linux
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
+            node bullet-train-short/tools/capture.mjs
+
+      - name: Upload Rendered Video
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-short
+          path: bullet-train-short/renders/*.mp4
+          
