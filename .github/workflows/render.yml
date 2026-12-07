@@ -23,29 +23,20 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg & Audio Dependencies
+      - name: Install FFmpeg, Unzip & Audio Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb
+          sudo apt-get install -y ffmpeg xvfb unzip
 
       - name: Install Node & Browser Dependencies
         run: |
           if [ -f package.json ]; then npm ci; else npm install playwright; fi
           npx playwright install --with-deps chromium
 
-      - name: Generate Audio Mix & Render Video
+      - name: Extract Archive, Mix Audio & Render Video
         run: |
-          # Find the project directory containing tools/capture.mjs
-          CAPTURE_PATH=$(find . -name "capture.mjs" -print -quit)
-          if [ -z "$CAPTURE_PATH" ]; then
-            echo "Could not find capture.mjs anywhere in the repository! Files present:"
-            find . -maxdepth 3 -not -path '*/.*'
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$(dirname "$CAPTURE_PATH")")
-          echo "Found project root at: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
+          unzip -o bullet-train-short.zip
+          cd bullet-train-short
 
           if [ -f "tools/mix.py" ]; then
             pip install numpy scipy soundfile || true
@@ -59,6 +50,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rendered-short
-          path: "**/renders/*.mp4"
+          path: bullet-train-short/renders/*.mp4
           if-no-files-found: error
           
