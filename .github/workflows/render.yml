@@ -1,7 +1,7 @@
 name: Render Video
 
 on:
-  workflow_dispatch: # Allows manual trigger from the Actions tab
+  workflow_dispatch:
   push:
     branches: [ main ]
 
@@ -33,13 +33,25 @@ jobs:
           if [ -f package.json ]; then npm ci; else npm install playwright; fi
           npx playwright install --with-deps chromium
 
-      - name: Generate Audio Mix
+      - name: Generate Audio Mix & Render Video
         run: |
-          pip install numpy scipy soundfile || true
-          python3 tools/mix.py
+          # Find the project directory containing tools/capture.mjs
+          CAPTURE_PATH=$(find . -name "capture.mjs" -print -quit)
+          if [ -z "$CAPTURE_PATH" ]; then
+            echo "Could not find capture.mjs anywhere in the repository! Files present:"
+            find . -maxdepth 3 -not -path '*/.*'
+            exit 1
+          fi
 
-      - name: Render Video Frames & Encode
-        run: |
+          PROJECT_DIR=$(dirname "$(dirname "$CAPTURE_PATH")")
+          echo "Found project root at: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+
+          if [ -f "tools/mix.py" ]; then
+            pip install numpy scipy soundfile || true
+            python3 tools/mix.py
+          fi
+
           xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
             node tools/capture.mjs
 
@@ -47,6 +59,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rendered-short
-          path: renders/*.mp4
+          path: "**/renders/*.mp4"
           if-no-files-found: error
           
