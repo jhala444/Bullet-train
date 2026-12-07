@@ -13,25 +13,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg, Unzip & Audio Dependencies
+      - name: Install FFmpeg, Unzip & Chrome Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb unzip
+          sudo apt-get install -y ffmpeg xvfb unzip libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2
 
-      - name: Install Node & Browser Dependencies
+      - name: Wrap Chrome with Headless Linux & WebGL Flags
         run: |
-          if [ -f package.json ]; then npm ci; else npm install playwright; fi
-          npx playwright install --with-deps chromium
+          REAL_CHROME=$(which google-chrome || which google-chrome-stable || which chromium || which chromium-browser)
+          echo "Detected Chrome at: $REAL_CHROME"
+          mkdir -p "$HOME/.local/bin"
+          cat <<EOF > "$HOME/.local/bin/google-chrome"
+          #!/bin/bash
+          exec "$REAL_CHROME" --no-sandbox --disable-setuid-sandbox --disable-dev-shm-usage --enable-webgl --ignore-gpu-blocklist --use-gl=angle --use-angle=swiftshader "\$@"
+          EOF
+          chmod +x "$HOME/.local/bin/google-chrome"
+          ln -sf "$HOME/.local/bin/google-chrome" "$HOME/.local/bin/chromium"
+          ln -sf "$HOME/.local/bin/google-chrome" "$HOME/.local/bin/chromium-browser"
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          echo "CHROME_BIN=$HOME/.local/bin/google-chrome" >> $GITHUB_ENV
+          echo "CHROME_PATH=$HOME/.local/bin/google-chrome" >> $GITHUB_ENV
 
       - name: Extract Archive, Mix Audio & Render Video
         run: |
@@ -46,10 +57,15 @@ jobs:
           xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
             node tools/capture.mjs
 
+          echo "Generated video files:"
+          find . -type f \( -name "*.mp4" -o -name "*.webm" -o -name "*.mov" \)
+
       - name: Upload Rendered Video
         uses: actions/upload-artifact@v4
         with:
           name: rendered-short
-          path: bullet-train-short/renders/*.mp4
+          path: |
+            bullet-train-short/**/*.mp4
+            bullet-train-short/**/*.webm
           if-no-files-found: error
           
