@@ -1,4 +1,4 @@
-name: Render Video
+name: Render Video (2K 60fps)
 
 on:
   workflow_dispatch:
@@ -8,6 +8,7 @@ on:
 jobs:
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 360 # Maximum 6-hour allowance for high-res software rendering
 
     steps:
       - name: Checkout repository
@@ -28,44 +29,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg xvfb unzip
 
-      - name: Wrap Chrome with Headless Linux & WebGL Flags
-        run: |
-          REAL_CHROME=$(which google-chrome || which google-chrome-stable || which chromium || which chromium-browser)
-          echo "Detected Chrome at: $REAL_CHROME"
-          mkdir -p "$HOME/.local/bin"
-          cat <<EOF > "$HOME/.local/bin/google-chrome"
-          #!/bin/bash
-          exec "$REAL_CHROME" --no-sandbox --disable-setuid-sandbox --disable-dev-shm-usage --enable-webgl --ignore-gpu-blocklist --use-gl=angle --use-angle=swiftshader "\$@"
-          EOF
-          chmod +x "$HOME/.local/bin/google-chrome"
-          ln -sf "$HOME/.local/bin/google-chrome" "$HOME/.local/bin/chromium"
-          ln -sf "$HOME/.local/bin/google-chrome" "$HOME/.local/bin/chromium-browser"
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "CHROME_BIN=$HOME/.local/bin/google-chrome" >> $GITHUB_ENV
-          echo "CHROME_PATH=$HOME/.local/bin/google-chrome" >> $GITHUB_ENV
-
-      - name: Extract Archive, Mix Audio & Render Video
+      - name: Extract Archive, Mix Audio & Render 2K 60fps Video
         run: |
           unzip -o bullet-train-short.zip
           cd bullet-train-short
 
-          if [ -f "tools/mix.py" ]; then
-            pip install numpy scipy soundfile || true
-            python3 tools/mix.py
-          fi
+          CHROME_BIN=$(which google-chrome || which google-chrome-stable || which chromium || which chromium-browser)
+          echo "Using Chrome: $CHROME_BIN"
 
-          xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
-            node tools/capture.mjs
+          # Patch window-size to 1440x2560 (2K vertical) so the canvas renders at native 2K
+          sed -i 's/--window-size=1080,1920/--window-size=1440,2560/g' tools/capture.mjs
 
-          echo "Generated video files:"
-          find . -type f \( -name "*.mp4" -o -name "*.webm" -o -name "*.mov" \)
+          # Regenerate cues and audio mix
+          SOFTWARE_GL=1 CHROME="$CHROME_BIN" xvfb-run --auto-servernum --server-args="-screen 0 1440x2560x24" \
+            node tools/capture.mjs cues
+
+          pip install numpy scipy
+          python3 tools/mix.py .
+
+          # Render 1440x2560 (2K) at 60 FPS with audio
+          SOFTWARE_GL=1 FPS=60 QS='&res=1.3333' CHROME="$CHROME_BIN" \
+            xvfb-run --auto-servernum --server-args="-screen 0 1440x2560x24" \
+            node tools/capture.mjs video renders/bullet-train-2k60.mp4
 
       - name: Upload Rendered Video
         uses: actions/upload-artifact@v4
         with:
-          name: rendered-short
-          path: |
-            bullet-train-short/**/*.mp4
-            bullet-train-short/**/*.webm
+          name: rendered-short-2k60
+          path: bullet-train-short/renders/bullet-train-2k60.mp4
           if-no-files-found: error
           
